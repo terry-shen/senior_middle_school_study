@@ -3,6 +3,8 @@ import multer from 'multer';
 import * as fs from 'fs';
 import * as path from 'path';
 import { requireAdmin, requireAuth, requireStudent } from '../middleware/permission';
+
+
 import prisma from '../lib/prisma';
 import { HOMEWORK_DIR } from '../services/homework-storage';
 import {
@@ -140,12 +142,12 @@ router.get('/images/:id/content', requireAuth, async (req: Request, res: Respons
   }
 });
 
-router.get('/images/:id/download', requireAdmin, async (req: Request, res: Response) => {
+router.get('/images/:id/download', requireAuth, async (req: Request, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ success: false, error: '请先登录' });
     const access = await getHomeworkImageForUser({
       userId: req.user.id,
-      role: 'admin',
+      role: req.user.role,
       imageId: positiveInt(req.params.id),
     });
     const student = await prisma.student.findUnique({

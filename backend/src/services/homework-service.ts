@@ -45,6 +45,8 @@ export interface HomeworkSubmissionView {
   expiresAt: Date;
   gradedAt: Date | null;
   remainingMs: number;
+  originalCount: number;
+  gradedCount: number;
   images: HomeworkImageView[];
 }
 
@@ -83,6 +85,8 @@ export function toHomeworkSubmissionView(
     expiresAt: submission.expiresAt,
     gradedAt: submission.gradedAt,
     remainingMs: Math.max(0, submission.expiresAt.getTime() - now.getTime()),
+    originalCount: submission.images.filter((image) => image.kind === 'original').length,
+    gradedCount: submission.images.filter((image) => image.kind === 'graded').length,
     images: submission.images
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((image) => ({
@@ -420,11 +424,12 @@ export async function getAdminSubmission(
 export function homeworkDownloadFilename(
   student: { studentId: string; name: string },
   submission: { homeworkDate: string },
-  image: { sortOrder: number }
+  image: { sortOrder: number; kind: string }
 ): string {
   const safe = (value: string) => value.replace(/[\\/:*?"<>|\r\n]/g, '_').trim() || '未命名';
   const page = String(image.sortOrder).padStart(2, '0');
-  return `${safe(student.studentId)}_${safe(student.name)}_${safe(submission.homeworkDate)}_${page}.jpg`;
+  const kind = image.kind === 'graded' ? '批改' : '原图';
+  return `${safe(student.studentId)}_${safe(student.name)}_${safe(submission.homeworkDate)}_${kind}_${page}.jpg`;
 }
 
 async function replaceGradedRows(
@@ -441,8 +446,8 @@ async function replaceGradedRows(
     if (current.contentVersion !== expectedVersion) {
       throw new HomeworkError(409, 'VERSION_CONFLICT', '作业内容已更新，请刷新后重试');
     }
-    const oldImages = await tx.homeworkImage.findMany({ where: { submissionId } });
-    await tx.homeworkImage.deleteMany({ where: { submissionId } });
+    const oldImages = await tx.homeworkImage.findMany({ where: { submissionId, kind: 'graded' } });
+    await tx.homeworkImage.deleteMany({ where: { submissionId, kind: 'graded' } });
     await tx.homeworkImage.createMany({
       data: images.map((image) => ({ submissionId, kind: 'graded', ...image })),
     });

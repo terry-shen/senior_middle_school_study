@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import HomeworkImage from '../components/HomeworkImage';
-import type { HomeworkSubmission } from '../services/homework-api';
+import HomeworkLightbox from '../components/HomeworkLightbox';
+import type { HomeworkImage as HomeworkImageData, HomeworkSubmission } from '../services/homework-api';
 import { deleteHomeworkImage, listStudentHomework, uploadStudentHomework } from '../services/homework-api';
 import { compressHomeworkImage, formatRemaining, recentHomeworkDates } from '../utils/homework-image';
 import './Homework.css';
@@ -21,6 +22,7 @@ export default function StudentHomework() {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
+  const [lightbox, setLightbox] = useState<{ title: string; images: HomeworkImageData[]; index: number } | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const dates = useMemo(() => recentHomeworkDates(), []);
@@ -49,6 +51,13 @@ export default function StudentHomework() {
   }, [pending]);
 
   if (user?.role === 'admin') return <Navigate to="/homework/review" replace />;
+
+  const originalImages = current?.images.filter((image) => image.kind === 'original') || [];
+  const gradedImages = current?.images.filter((image) => image.kind === 'graded') || [];
+  const groups = [
+    { title: '原图', images: originalImages },
+    ...(gradedImages.length > 0 ? [{ title: '批改图', images: gradedImages }] : []),
+  ];
 
   async function addFiles(files: FileList | null) {
     if (!files || !token) return;
@@ -136,7 +145,9 @@ export default function StudentHomework() {
             <div>
               <h2>{current.homeworkDate} 作业</h2>
               <p>
-                {current.status === 'pending' ? '等待老师批改' : '已批改，可查看批改图'}
+                {current.status === 'pending'
+                  ? '等待老师批改'
+                  : `已批改 · 原图 ${current.originalCount} 张 · 批改图 ${current.gradedCount} 张`}
                 <span> · {formatRemaining(current.remainingMs)}</span>
               </p>
             </div>
@@ -144,19 +155,28 @@ export default function StudentHomework() {
               {current.status === 'pending' ? '待批改' : '已批改'}
             </span>
           </div>
-          <div className="homework-image-grid">
-            {current.images.map((image) => (
-              <figure key={image.id} className="homework-image-item">
-                <HomeworkImage token={token || ''} imageId={image.id} alt={`作业第 ${image.sortOrder} 页`} />
-                <figcaption>第 {image.sortOrder} 页</figcaption>
-                {current.status === 'pending' && (
-                  <button type="button" className="homework-delete" onClick={() => void removeImage(image.id)}>
-                    删除
-                  </button>
-                )}
-              </figure>
-            ))}
-          </div>
+          {groups.map((group) => (
+            <div key={group.title} className="homework-group">
+              <h3>{group.title}<span>{group.images.length} 张</span></h3>
+              <div className="homework-image-grid">
+                {group.images.map((image, index) => (
+                  <figure
+                    key={image.id}
+                    className="homework-image-item"
+                    onClick={() => setLightbox({ title: group.title, images: group.images, index })}
+                  >
+                    <HomeworkImage token={token || ''} imageId={image.id} alt={`${group.title}第 ${image.sortOrder} 页`} />
+                    <figcaption>第 {image.sortOrder} 页</figcaption>
+                    {current.status === 'pending' && (
+                      <button type="button" className="homework-delete" onClick={(event) => { event.stopPropagation(); void removeImage(image.id); }}>
+                        删除
+                      </button>
+                    )}
+                  </figure>
+                ))}
+              </div>
+            </div>
+          ))}
         </section>
       ) : (
         <div className="homework-empty">
@@ -188,6 +208,16 @@ export default function StudentHomework() {
             {uploading ? `上传中 ${progress}%` : `提交 ${pending.length || ''} 张照片`}
           </button>
         </section>
+      )}
+
+      {lightbox && token && (
+        <HomeworkLightbox
+          token={token}
+          title={lightbox.title}
+          images={lightbox.images}
+          initialIndex={lightbox.index}
+          onClose={() => setLightbox(null)}
+        />
       )}
     </div>
   );

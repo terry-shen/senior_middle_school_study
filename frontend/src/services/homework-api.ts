@@ -23,6 +23,8 @@ export interface HomeworkSubmission {
   expiresAt: string;
   gradedAt: string | null;
   remainingMs: number;
+  originalCount: number;
+  gradedCount: number;
   images: HomeworkImage[];
   imageCount?: number;
   student?: { id: number; studentNo: string; name: string };

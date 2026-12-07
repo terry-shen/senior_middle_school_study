@@ -1,13 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import HomeworkImage from '../components/HomeworkImage';
-import type { AdminHomeworkList, HomeworkSubmission } from '../services/homework-api';
-import {
-  downloadHomeworkImage,
-  getAdminHomework,
-  gradeHomework,
-  listAdminHomework,
-} from '../services/homework-api';
+import HomeworkLightbox from '../components/HomeworkLightbox';
+import type { AdminHomeworkList, HomeworkImage as HomeworkImageData, HomeworkSubmission } from '../services/homework-api';
+import { getAdminHomework, gradeHomework, listAdminHomework } from '../services/homework-api';
 import { compressHomeworkImage, formatRemaining, recentHomeworkDates } from '../utils/homework-image';
 import './Homework.css';
 
@@ -25,8 +21,17 @@ export default function AdminHomeworkReview() {
   const [grading, setGrading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
+  const [lightbox, setLightbox] = useState<{ title: string; images: HomeworkImageData[]; index: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const dates = useMemo(() => recentHomeworkDates(), []);
+  const groups = selected
+    ? [
+        { title: '原图', images: selected.images.filter((image) => image.kind === 'original') },
+        ...(selected.gradedCount > 0
+          ? [{ title: '批改图', images: selected.images.filter((image) => image.kind === 'graded') }]
+          : []),
+      ]
+    : [];
 
   async function load() {
     if (!token) return;
@@ -75,21 +80,6 @@ export default function AdminHomeworkReview() {
     }
   }
 
-  async function downloadImage(imageId: number) {
-    if (!token) return;
-    try {
-      const { blob, filename } = await downloadHomeworkImage(token, imageId);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '下载失败');
-    }
-  }
-
   async function addGradeFiles(files: FileList | null) {
     if (!files) return;
     setError('');
@@ -107,7 +97,7 @@ export default function AdminHomeworkReview() {
 
   async function submitGrade() {
     if (!token || !selected || gradeFiles.length === 0) return;
-    if (!window.confirm('确认回传批改图？当前作业包的全部图片将被替换，原图会立即删除。')) return;
+    if (!window.confirm('确认回传批改图？只会替换批改图，原图会继续保留到 7 天到期。')) return;
     setGrading(true);
     setProgress(0);
     try {
@@ -160,7 +150,7 @@ export default function AdminHomeworkReview() {
           <button key={item.id} type="button" className={`homework-row ${item.status}`} onClick={() => void openSubmission(item.id)}>
             <div>
               <strong>{item.student?.name} · {item.student?.studentNo}</strong>
-              <span>{item.homeworkDate} · {item.imageCount} 张 · {formatRemaining(item.remainingMs)}</span>
+              <span>{item.homeworkDate} · 原图 {item.originalCount} 张 · 批改图 {item.gradedCount} 张 · {formatRemaining(item.remainingMs)}</span>
             </div>
             <div>
               {item.status === 'pending' && item.remainingMs < 48 * 3600_000 && <em>即将到期</em>}
@@ -174,26 +164,32 @@ export default function AdminHomeworkReview() {
           <div className="homework-card-head">
             <div>
               <h2>{selected.student?.name} · {selected.homeworkDate}</h2>
-              <p>{selected.student?.studentNo} · 提交 {new Date(selected.submittedAt).toLocaleString()} · {formatRemaining(selected.remainingMs)}</p>
+              <p>{selected.student?.studentNo} · 提交 {new Date(selected.submittedAt).toLocaleString()} · 原图 {selected.originalCount} 张 · 批改图 {selected.gradedCount} 张 · {formatRemaining(selected.remainingMs)}</p>
             </div>
             <span className={`homework-status ${selected.status}`}>{selected.status === 'pending' ? '待批改' : '已批改'}</span>
           </div>
-          <div className="homework-image-grid">
-            {selected.images.map((image) => (
-              <figure key={image.id} className="homework-image-item">
-                <HomeworkImage token={token || ''} imageId={image.id} alt={`第 ${image.sortOrder} 页`} />
-                <figcaption>
-                  第 {image.sortOrder} 页
-                  <button type="button" onClick={() => void downloadImage(image.id)}>下载</button>
-                </figcaption>
-              </figure>
-            ))}
-          </div>
+          {groups.map((group) => (
+            <div key={group.title} className="homework-group">
+              <h3>{group.title}<span>{group.images.length} 张</span></h3>
+              <div className="homework-image-grid">
+                {group.images.map((image, index) => (
+                  <figure
+                    key={image.id}
+                    className="homework-image-item"
+                    onClick={() => setLightbox({ title: group.title, images: group.images, index })}
+                  >
+                    <HomeworkImage token={token || ''} imageId={image.id} alt={`${group.title}第 ${image.sortOrder} 页`} />
+                    <figcaption>第 {image.sortOrder} 页</figcaption>
+                  </figure>
+                ))}
+              </div>
+            </div>
+          ))}
           <div className="homework-grade">
             <div className="homework-grade-head">
               <div>
                 <strong>{selected.status === 'pending' ? '回传批改图' : '重新上传批改图'}</strong>
-                <span>整组替换当前全部图片，原图会立即删除；到期时间不变。</span>
+                <span>只替换批改图，原图保留到 7 天到期；到期时间不变。</span>
               </div>
               <button type="button" onClick={() => fileRef.current?.click()}>选择批改图</button>
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => { void addGradeFiles(event.target.files); event.target.value = ''; }} />
@@ -213,6 +209,16 @@ export default function AdminHomeworkReview() {
             </button>
           </div>
         </section>
+      )}
+
+      {lightbox && token && (
+        <HomeworkLightbox
+          token={token}
+          title={lightbox.title}
+          images={lightbox.images}
+          initialIndex={lightbox.index}
+          onClose={() => setLightbox(null)}
+        />
       )}
     </div>
   );

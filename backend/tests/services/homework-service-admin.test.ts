@@ -31,16 +31,18 @@ describe('homework service: admin grading', () => {
   const upload = (count: number) =>
     Array.from({ length: count }, () => ({ path: imageFile, size: fs.statSync(imageFile).size }));
 
-  test('replaces all originals with graded images and keeps expiry', async () => {
+  test('keeps originals and adds a graded group without extending expiry', async () => {
     const sub = await addHomeworkImages({ studentId, homeworkDate: '2026-12-07', files: upload(2), now, client: ctx.prisma, root: ctx.root });
     const oldKeys = sub.images.map((image) => image.storageKey);
     const graded = await gradeHomeworkSubmission({ submissionId: sub.id, expectedVersion: 1, files: upload(1), now: new Date(now.getTime() + 60000), client: ctx.prisma, root: ctx.root });
     expect(graded.status).toBe('graded');
     expect(graded.contentVersion).toBe(2);
-    expect(graded.images).toHaveLength(1);
-    expect(graded.images[0].kind).toBe('graded');
+    expect(graded.originalCount).toBe(2);
+    expect(graded.gradedCount).toBe(1);
+    expect(graded.images.filter((image) => image.kind === 'original')).toHaveLength(2);
+    expect(graded.images.filter((image) => image.kind === 'graded')).toHaveLength(1);
     expect(graded.expiresAt.toISOString()).toBe(sub.expiresAt.toISOString());
-    expect(oldKeys.every((key) => !fs.existsSync(imagePath(key, ctx.root)))).toBe(true);
+    expect(oldKeys.every((key) => fs.existsSync(imagePath(key, ctx.root)))).toBe(true);
   });
 
   test('returns 409 on a stale version and leaves the original set intact', async () => {
@@ -54,12 +56,17 @@ describe('homework service: admin grading', () => {
   test('re-grades before expiry without extending it and builds a safe filename', async () => {
     const sub = await addHomeworkImages({ studentId, homeworkDate: '2026-12-05', files: upload(1), now, client: ctx.prisma, root: ctx.root });
     const first = await gradeHomeworkSubmission({ submissionId: sub.id, expectedVersion: 1, files: upload(1), now, client: ctx.prisma, root: ctx.root });
+    const firstGradedKey = first.images.find((image) => image.kind === 'graded')!.storageKey;
     const second = await gradeHomeworkSubmission({ submissionId: sub.id, expectedVersion: first.contentVersion, files: upload(2), now: new Date(now.getTime() + 120000), client: ctx.prisma, root: ctx.root });
+    expect(fs.existsSync(imagePath(firstGradedKey, ctx.root))).toBe(false);
     expect(second.status).toBe('graded');
-    expect(second.images).toHaveLength(2);
+    expect(second.originalCount).toBe(1);
+    expect(second.gradedCount).toBe(2);
     expect(second.expiresAt.toISOString()).toBe(sub.expiresAt.toISOString());
-    const name = homeworkDownloadFilename({ studentId: 'S201', name: '张三' }, second, second.images[0]);
-    expect(name).toBe('S201_张三_2026-12-05_01.jpg');
+    const original = second.images.find((image) => image.kind === 'original')!;
+    const graded = second.images.find((image) => image.kind === 'graded')!;
+    expect(homeworkDownloadFilename({ studentId: 'S201', name: '张三' }, second, original)).toBe('S201_张三_2026-12-05_原图_01.jpg');
+    expect(homeworkDownloadFilename({ studentId: 'S201', name: '张三' }, second, graded)).toBe('S201_张三_2026-12-05_批改_01.jpg');
   });
 
   test('filters the admin list and reports pending and near expiry', async () => {
