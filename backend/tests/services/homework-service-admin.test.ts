@@ -3,6 +3,7 @@ import * as path from 'path';
 import sharp from 'sharp';
 import {
   addHomeworkImages,
+  deleteHomeworkImage,
   getAdminSubmission,
   gradeHomeworkSubmission,
   homeworkDownloadFilename,
@@ -67,6 +68,65 @@ describe('homework service: admin grading', () => {
     const graded = second.images.find((image) => image.kind === 'graded')!;
     expect(homeworkDownloadFilename({ studentId: 'S201', name: '张三' }, second, original)).toBe('S201_张三_2026-12-05_原图_01.jpg');
     expect(homeworkDownloadFilename({ studentId: 'S201', name: '张三' }, second, graded)).toBe('S201_张三_2026-12-05_批改_01.jpg');
+  });
+
+  test('appends new pages and clears needsRegrade when the last new page is deleted', async () => {
+    const sub = await addHomeworkImages({ studentId, homeworkDate: '2026-12-04', files: upload(2), now, client: ctx.prisma, root: ctx.root });
+    const first = await gradeHomeworkSubmission({ submissionId: sub.id, expectedVersion: 1, files: upload(1), now: new Date(now.getTime() + 60000), client: ctx.prisma, root: ctx.root });
+    const appended = await addHomeworkImages({
+      studentId,
+      homeworkDate: '2026-12-04',
+      files: upload(1),
+      now: new Date(now.getTime() + 120000),
+      client: ctx.prisma,
+      root: ctx.root,
+    });
+    expect(appended.needsRegrade).toBe(true);
+    expect(appended.newOriginalCount).toBe(1);
+    expect(appended.originalCount).toBe(3);
+
+    const oldOriginal = first.images.find((image) => image.kind === 'original')!;
+    await expect(
+      deleteHomeworkImage({ studentId, submissionId: sub.id, imageId: oldOriginal.id, now: new Date(now.getTime() + 180000), client: ctx.prisma, root: ctx.root })
+    ).rejects.toMatchObject({ status: 409, code: 'GRADED' });
+
+    const newOriginal = await ctx.prisma.homeworkImage.findFirst({
+      where: { submissionId: sub.id, kind: 'original' },
+      orderBy: { createdAt: 'desc' },
+    });
+    await deleteHomeworkImage({ studentId, submissionId: sub.id, imageId: newOriginal!.id, now: new Date(now.getTime() + 180000), client: ctx.prisma, root: ctx.root });
+    const after = await getAdminSubmission(sub.id, new Date(now.getTime() + 180000), ctx.prisma);
+    expect(after.status).toBe('graded');
+    expect(after.needsRegrade).toBe(false);
+    expect(after.originalCount).toBe(2);
+    expect(after.gradedCount).toBe(1);
+  });
+
+  test('re-grading after an append clears needsRegrade and keeps expiry', async () => {
+    const sub = await addHomeworkImages({ studentId, homeworkDate: '2026-12-03', files: upload(1), now, client: ctx.prisma, root: ctx.root });
+    const first = await gradeHomeworkSubmission({ submissionId: sub.id, expectedVersion: 1, files: upload(1), now: new Date(now.getTime() + 60000), client: ctx.prisma, root: ctx.root });
+    const appended = await addHomeworkImages({
+      studentId,
+      homeworkDate: '2026-12-03',
+      files: upload(1),
+      now: new Date(now.getTime() + 120000),
+      client: ctx.prisma,
+      root: ctx.root,
+    });
+    expect(appended.needsRegrade).toBe(true);
+    const regraded = await gradeHomeworkSubmission({
+      submissionId: sub.id,
+      expectedVersion: appended.contentVersion,
+      files: upload(1),
+      now: new Date(now.getTime() + 180000),
+      client: ctx.prisma,
+      root: ctx.root,
+    });
+    expect(regraded.needsRegrade).toBe(false);
+    expect(regraded.newOriginalCount).toBe(0);
+    expect(regraded.originalCount).toBe(2);
+    expect(regraded.gradedCount).toBe(1);
+    expect(regraded.expiresAt.toISOString()).toBe(first.expiresAt.toISOString());
   });
 
   test('filters the admin list and reports pending and near expiry', async () => {

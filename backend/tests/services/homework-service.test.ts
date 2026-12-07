@@ -103,7 +103,7 @@ describe('homework service: student submissions', () => {
     });
   });
 
-  test('locks a graded package against student uploads', async () => {
+  test('allows a graded package to receive new original pages', async () => {
     const created = await addHomeworkImages({
       studentId,
       homeworkDate: '2026-12-06',
@@ -112,16 +112,21 @@ describe('homework service: student submissions', () => {
       client: ctx.prisma,
       root: ctx.root,
     });
-    await ctx.prisma.homeworkSubmission.update({ where: { id: created.id }, data: { status: 'graded' } });
-    await expect(
-      addHomeworkImages({
-        studentId,
-        homeworkDate: '2026-12-06',
-        files: upload(1),
-        now,
-        client: ctx.prisma,
-        root: ctx.root,
-      })
-    ).rejects.toBeInstanceOf(HomeworkError);
+    await ctx.prisma.homeworkSubmission.update({
+      where: { id: created.id },
+      data: { status: 'graded', gradedAt: now },
+    });
+    const appended = await addHomeworkImages({
+      studentId,
+      homeworkDate: '2026-12-06',
+      files: upload(1),
+      now: new Date(now.getTime() + 1000),
+      client: ctx.prisma,
+      root: ctx.root,
+    });
+    expect(appended.status).toBe('graded');
+    expect(appended.needsRegrade).toBe(true);
+    expect(appended.originalCount).toBe(2);
+    expect(appended.gradedCount).toBe(0);
   });
 });

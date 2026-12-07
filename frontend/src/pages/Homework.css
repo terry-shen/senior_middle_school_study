@@ -15,6 +15,8 @@
 .homework-status { border-radius: 999px; padding: 4px 10px; font-size: 12px; white-space: nowrap; }
 .homework-status.pending { background: #fff7e6; color: #b54708; }
 .homework-status.graded { background: #ecfdf3; color: #067647; }
+.homework-status.needs-regrade, .homework-row.needs-regrade .homework-status { background: #fef3f2; color: #b42318; }
+.homework-append-hint { margin: 0 0 12px; color: #b54708; font-size: 14px; }
 .homework-image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .homework-image-item { margin: 0; border: 1px solid #eaecf0; border-radius: 12px; overflow: hidden; background: #f9fafb; }
 .homework-image-item img { width: 100%; height: 150px; object-fit: cover; display: block; }

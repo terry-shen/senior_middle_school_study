@@ -28,7 +28,7 @@ export default function AdminHomeworkReview() {
     ? [
         { title: '原图', images: selected.images.filter((image) => image.kind === 'original') },
         ...(selected.gradedCount > 0
-          ? [{ title: '批改图', images: selected.images.filter((image) => image.kind === 'graded') }]
+          ? [{ title: selected.needsRegrade ? '上次批改' : '批改图', images: selected.images.filter((image) => image.kind === 'graded') }]
           : []),
       ]
     : [];
@@ -125,6 +125,7 @@ export default function AdminHomeworkReview() {
       {error && <div className="homework-error">{error}</div>}
       <section className="homework-summary">
         <div><strong>{data?.summary.pending ?? 0}</strong><span>待批改</span></div>
+        <div><strong>{data?.summary.needsRegrade ?? 0}</strong><span>待重新批改</span></div>
         <div className={data?.summary.nearExpiry ? 'warning' : ''}><strong>{data?.summary.nearExpiry ?? 0}</strong><span>48 小时内到期</span></div>
         <div><strong>{data?.total ?? 0}</strong><span>未过期作业</span></div>
       </section>
@@ -140,6 +141,7 @@ export default function AdminHomeworkReview() {
         <select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}>
           <option value="">全部状态</option>
           <option value="pending">待批改</option>
+          <option value="needs_regrade">待重新批改</option>
           <option value="graded">已批改</option>
         </select>
       </section>
@@ -147,14 +149,19 @@ export default function AdminHomeworkReview() {
         {loading ? <div className="homework-empty">正在加载…</div> : !data || data.items.length === 0 ? (
           <div className="homework-empty">没有符合条件的作业</div>
         ) : data.items.map((item) => (
-          <button key={item.id} type="button" className={`homework-row ${item.status}`} onClick={() => void openSubmission(item.id)}>
+          <button key={item.id} type="button" className={`homework-row ${item.needsRegrade ? 'needs-regrade' : item.status}`} onClick={() => void openSubmission(item.id)}>
             <div>
               <strong>{item.student?.name} · {item.student?.studentNo}</strong>
-              <span>{item.homeworkDate} · 原图 {item.originalCount} 张 · 批改图 {item.gradedCount} 张 · {formatRemaining(item.remainingMs)}</span>
+              <span>
+                {item.homeworkDate} · 原图 {item.originalCount} 张 · 批改图 {item.gradedCount} 张
+                {item.needsRegrade ? ` · 新增 ${item.newOriginalCount} 页` : ''} · {formatRemaining(item.remainingMs)}
+              </span>
             </div>
             <div>
-              {item.status === 'pending' && item.remainingMs < 48 * 3600_000 && <em>即将到期</em>}
-              <span className={`homework-status ${item.status}`}>{item.status === 'pending' ? '待批改' : '已批改'}</span>
+              {(item.status === 'pending' || item.needsRegrade) && item.remainingMs < 48 * 3600_000 && <em>即将到期</em>}
+              <span className={`homework-status ${item.needsRegrade ? 'needs-regrade' : item.status}`}>
+                {item.status === 'pending' ? '待批改' : item.needsRegrade ? '待重新批改' : '已批改'}
+              </span>
             </div>
           </button>
         ))}
@@ -164,9 +171,14 @@ export default function AdminHomeworkReview() {
           <div className="homework-card-head">
             <div>
               <h2>{selected.student?.name} · {selected.homeworkDate}</h2>
-              <p>{selected.student?.studentNo} · 提交 {new Date(selected.submittedAt).toLocaleString()} · 原图 {selected.originalCount} 张 · 批改图 {selected.gradedCount} 张 · {formatRemaining(selected.remainingMs)}</p>
+              <p>
+                {selected.student?.studentNo} · 提交 {new Date(selected.submittedAt).toLocaleString()} · 原图 {selected.originalCount} 张 · 批改图 {selected.gradedCount} 张
+                {selected.needsRegrade ? ` · 新增 ${selected.newOriginalCount} 页` : ''} · {formatRemaining(selected.remainingMs)}
+              </p>
             </div>
-            <span className={`homework-status ${selected.status}`}>{selected.status === 'pending' ? '待批改' : '已批改'}</span>
+            <span className={`homework-status ${selected.needsRegrade ? 'needs-regrade' : selected.status}`}>
+              {selected.status === 'pending' ? '待批改' : selected.needsRegrade ? '待重新批改' : '已批改'}
+            </span>
           </div>
           {groups.map((group) => (
             <div key={group.title} className="homework-group">
@@ -188,7 +200,7 @@ export default function AdminHomeworkReview() {
           <div className="homework-grade">
             <div className="homework-grade-head">
               <div>
-                <strong>{selected.status === 'pending' ? '回传批改图' : '重新上传批改图'}</strong>
+                <strong>{selected.status === 'pending' ? '回传批改图' : selected.needsRegrade ? '重新批改新增页' : '重新上传批改图'}</strong>
                 <span>只替换批改图，原图保留到 7 天到期；到期时间不变。</span>
               </div>
               <button type="button" onClick={() => fileRef.current?.click()}>选择批改图</button>

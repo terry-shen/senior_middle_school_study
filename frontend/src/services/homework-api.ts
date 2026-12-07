@@ -12,12 +12,14 @@ export interface HomeworkImage {
   width: number;
   height: number;
   storageKey: string;
+  createdAt: string;
 }
 
 export interface HomeworkSubmission {
   id: number;
   homeworkDate: string;
   status: HomeworkStatus;
+  needsRegrade: boolean;
   contentVersion: number;
   submittedAt: string;
   expiresAt: string;
@@ -25,6 +27,7 @@ export interface HomeworkSubmission {
   remainingMs: number;
   originalCount: number;
   gradedCount: number;
+  newOriginalCount: number;
   images: HomeworkImage[];
   imageCount?: number;
   student?: { id: number; studentNo: string; name: string };
@@ -32,6 +35,7 @@ export interface HomeworkSubmission {
 
 export interface HomeworkSummary {
   pending: number;
+  needsRegrade: number;
   nearExpiry: number;
 }
 

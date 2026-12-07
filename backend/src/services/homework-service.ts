@@ -34,12 +34,14 @@ export interface HomeworkImageView {
   width: number;
   height: number;
   storageKey: string;
+  createdAt: Date;
 }
 
 export interface HomeworkSubmissionView {
   id: number;
   homeworkDate: string;
   status: HomeworkStatus;
+  needsRegrade: boolean;
   contentVersion: number;
   submittedAt: Date;
   expiresAt: Date;
@@ -47,6 +49,7 @@ export interface HomeworkSubmissionView {
   remainingMs: number;
   originalCount: number;
   gradedCount: number;
+  newOriginalCount: number;
   images: HomeworkImageView[];
 }
 
@@ -76,10 +79,16 @@ export function toHomeworkSubmissionView(
   submission: HomeworkSubmission & { images: HomeworkImage[] },
   now: Date
 ): HomeworkSubmissionView {
+  const newOriginalCount = submission.gradedAt
+    ? submission.images.filter(
+        (image) => image.kind === 'original' && image.createdAt.getTime() > submission.gradedAt!.getTime()
+      ).length
+    : 0;
   return {
     id: submission.id,
     homeworkDate: submission.homeworkDate,
     status: submission.status as HomeworkStatus,
+    needsRegrade: submission.needsRegrade,
     contentVersion: submission.contentVersion,
     submittedAt: submission.submittedAt,
     expiresAt: submission.expiresAt,
@@ -87,6 +96,7 @@ export function toHomeworkSubmissionView(
     remainingMs: Math.max(0, submission.expiresAt.getTime() - now.getTime()),
     originalCount: submission.images.filter((image) => image.kind === 'original').length,
     gradedCount: submission.images.filter((image) => image.kind === 'graded').length,
+    newOriginalCount,
     images: submission.images
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((image) => ({
@@ -98,6 +108,7 @@ export function toHomeworkSubmissionView(
         width: image.width,
         height: image.height,
         storageKey: image.storageKey,
+        createdAt: image.createdAt,
       })),
   };
 }
@@ -201,14 +212,12 @@ export async function addHomeworkImages(input: {
     where: { studentId_homeworkDate: { studentId: input.studentId, homeworkDate: input.homeworkDate } },
     include: { images: true },
   });
-  if (existing?.status === 'graded') {
-    throw new HomeworkError(409, 'GRADED', '作业已批改，不能继续修改');
-  }
   if (existing && existing.expiresAt.getTime() <= now.getTime()) {
     throw new HomeworkError(410, 'EXPIRED', '作业已过期');
   }
-  if ((existing?.images.length ?? 0) + input.files.length > HOMEWORK_MAX_IMAGES) {
-    throw new HomeworkError(400, 'TOO_MANY_IMAGES', `每个作业包最多 ${HOMEWORK_MAX_IMAGES} 张图片`);
+  const originalImages = existing?.images.filter((image) => image.kind === 'original') ?? [];
+  if (originalImages.length + input.files.length > HOMEWORK_MAX_IMAGES) {
+    throw new HomeworkError(400, 'TOO_MANY_IMAGES', `每个作业包最多 ${HOMEWORK_MAX_IMAGES} 张原图`);
   }
 
   const batch = await prepareUploadBatch(input.files, root);
@@ -228,8 +237,8 @@ export async function addHomeworkImages(input: {
       submissionId = created.id;
     }
 
-    const startOrder = existing?.images.length
-      ? Math.max(...existing.images.map((image) => image.sortOrder)) + 1
+    const startOrder = originalImages.length
+      ? Math.max(...originalImages.map((image) => image.sortOrder)) + 1
       : 1;
     const moved = batch.images.map((image, index) => ({
       ...image,
@@ -248,12 +257,16 @@ export async function addHomeworkImages(input: {
           sizeBytes: image.sizeBytes,
           width: image.width,
           height: image.height,
+          createdAt: now,
         })),
       });
       if (existing) {
         await tx.homeworkSubmission.update({
           where: { id: submissionId },
-          data: { contentVersion: { increment: 1 } },
+          data: {
+            contentVersion: { increment: 1 },
+            ...(existing.status === 'graded' ? { needsRegrade: true } : {}),
+          },
         });
       }
     });
@@ -290,11 +303,25 @@ export async function deleteHomeworkImage(input: {
   if (!submission) throw new HomeworkError(404, 'NOT_FOUND', '作业不存在');
   if (submission.studentId !== input.studentId) throw new HomeworkError(403, 'FORBIDDEN', '无权访问该作业');
   if (submission.expiresAt.getTime() <= now.getTime()) throw new HomeworkError(410, 'EXPIRED', '作业已过期');
-  if (submission.status === 'graded') throw new HomeworkError(409, 'GRADED', '作业已批改，不能删除');
   const image = submission.images.find((row) => row.id === input.imageId);
   if (!image) throw new HomeworkError(404, 'NOT_FOUND', '图片不存在');
+  const isNewOriginal =
+    image.kind === 'original' &&
+    submission.gradedAt !== null &&
+    image.createdAt.getTime() > submission.gradedAt.getTime();
+  if (submission.status === 'graded' && !isNewOriginal) {
+    throw new HomeworkError(409, 'GRADED', '已参与上次批改的图片不能删除');
+  }
 
   const isLast = submission.images.length === 1;
+  const remainingNewOriginals = submission.images.filter(
+    (row) =>
+      row.id !== image.id &&
+      row.kind === 'original' &&
+      submission.gradedAt !== null &&
+      row.createdAt.getTime() > submission.gradedAt.getTime()
+  ).length;
+  const clearRegrade = submission.status === 'graded' && remainingNewOriginals === 0;
   await client.$transaction(async (tx) => {
     await tx.homeworkImage.delete({ where: { id: image.id } });
     if (isLast) {
@@ -302,7 +329,7 @@ export async function deleteHomeworkImage(input: {
     } else {
       await tx.homeworkSubmission.update({
         where: { id: submission.id },
-        data: { contentVersion: { increment: 1 } },
+        data: { contentVersion: { increment: 1 }, ...(clearRegrade ? { needsRegrade: false } : {}) },
       });
     }
   });
@@ -355,7 +382,13 @@ export async function listAdminSubmissions(input: {
   limit?: number;
   now?: Date;
   client?: PrismaClient;
-}): Promise<{ items: HomeworkAdminSubmissionView[]; total: number; page: number; limit: number; summary: { pending: number; nearExpiry: number } }> {
+}): Promise<{
+  items: HomeworkAdminSubmissionView[];
+  total: number;
+  page: number;
+  limit: number;
+  summary: { pending: number; needsRegrade: number; nearExpiry: number };
+}> {
   const now = input.now ?? new Date();
   const client = input.client ?? prisma;
   const page = Math.max(1, Math.floor(input.page ?? 1));
@@ -364,14 +397,18 @@ export async function listAdminSubmissions(input: {
   if (input.date) where.homeworkDate = input.date;
   if (input.studentId) where.studentId = input.studentId;
   if (input.status) {
-    if (input.status !== 'pending' && input.status !== 'graded') {
+    if (input.status === 'needs_regrade') {
+      where.status = 'graded';
+      where.needsRegrade = true;
+    } else if (input.status === 'pending' || input.status === 'graded') {
+      where.status = input.status;
+    } else {
       throw new HomeworkError(400, 'INVALID_STATUS', '批改状态非法');
     }
-    where.status = input.status;
   }
 
   const nearExpiryBefore = new Date(now.getTime() + HOMEWORK_NEAR_EXPIRY_HOURS * 3600_000);
-  const [rows, total, pending, nearExpiry] = await Promise.all([
+  const [rows, total, pending, needsRegrade, nearExpiry] = await Promise.all([
     client.homeworkSubmission.findMany({
       where,
       include: { images: true, student: { select: { id: true, studentId: true, name: true } } },
@@ -381,8 +418,12 @@ export async function listAdminSubmissions(input: {
     }),
     client.homeworkSubmission.count({ where }),
     client.homeworkSubmission.count({ where: { expiresAt: { gt: now }, status: 'pending' } }),
+    client.homeworkSubmission.count({ where: { expiresAt: { gt: now }, status: 'graded', needsRegrade: true } }),
     client.homeworkSubmission.count({
-      where: { expiresAt: { gt: now, lte: nearExpiryBefore }, status: 'pending' },
+      where: {
+        expiresAt: { gt: now, lte: nearExpiryBefore },
+        OR: [{ status: 'pending' }, { status: 'graded', needsRegrade: true }],
+      },
     }),
   ]);
 
@@ -390,7 +431,7 @@ export async function listAdminSubmissions(input: {
     total,
     page,
     limit,
-    summary: { pending, nearExpiry },
+    summary: { pending, needsRegrade, nearExpiry },
     items: rows.map((row) => ({
       ...toHomeworkSubmissionView(row, now),
       imageCount: row.images.length,
@@ -449,11 +490,16 @@ async function replaceGradedRows(
     const oldImages = await tx.homeworkImage.findMany({ where: { submissionId, kind: 'graded' } });
     await tx.homeworkImage.deleteMany({ where: { submissionId, kind: 'graded' } });
     await tx.homeworkImage.createMany({
-      data: images.map((image) => ({ submissionId, kind: 'graded', ...image })),
+      data: images.map((image) => ({ submissionId, kind: 'graded', ...image, createdAt: now })),
     });
     await tx.homeworkSubmission.update({
       where: { id: submissionId },
-      data: { status: 'graded', gradedAt: now, contentVersion: { increment: 1 } },
+      data: {
+        status: 'graded',
+        needsRegrade: false,
+        gradedAt: now,
+        contentVersion: { increment: 1 },
+      },
     });
     return oldImages;
   });

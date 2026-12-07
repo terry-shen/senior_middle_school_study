@@ -56,12 +56,14 @@ export default function StudentHomework() {
   const gradedImages = current?.images.filter((image) => image.kind === 'graded') || [];
   const groups = [
     { title: '原图', images: originalImages },
-    ...(gradedImages.length > 0 ? [{ title: '批改图', images: gradedImages }] : []),
+    ...(gradedImages.length > 0
+      ? [{ title: current?.needsRegrade ? '上次批改' : '批改图', images: gradedImages }]
+      : []),
   ];
 
   async function addFiles(files: FileList | null) {
     if (!files || !token) return;
-    const remaining = 12 - (current?.images.length || 0) - pending.length;
+    const remaining = 12 - originalImages.length - pending.length;
     if (remaining <= 0) {
       setError('每个作业包最多 12 张图片');
       return;
@@ -147,12 +149,14 @@ export default function StudentHomework() {
               <p>
                 {current.status === 'pending'
                   ? '等待老师批改'
-                  : `已批改 · 原图 ${current.originalCount} 张 · 批改图 ${current.gradedCount} 张`}
+                  : current.needsRegrade
+                    ? `待重新批改 · 新增 ${current.newOriginalCount} 页 · 上次批改图 ${current.gradedCount} 张`
+                    : `已批改 · 原图 ${current.originalCount} 张 · 批改图 ${current.gradedCount} 张`}
                 <span> · {formatRemaining(current.remainingMs)}</span>
               </p>
             </div>
-            <span className={`homework-status ${current.status}`}>
-              {current.status === 'pending' ? '待批改' : '已批改'}
+            <span className={`homework-status ${current.needsRegrade ? 'needs-regrade' : current.status}`}>
+              {current.status === 'pending' ? '待批改' : current.needsRegrade ? '待重新批改' : '已批改'}
             </span>
           </div>
           {groups.map((group) => (
@@ -167,7 +171,10 @@ export default function StudentHomework() {
                   >
                     <HomeworkImage token={token || ''} imageId={image.id} alt={`${group.title}第 ${image.sortOrder} 页`} />
                     <figcaption>第 {image.sortOrder} 页</figcaption>
-                    {current.status === 'pending' && (
+                    {(current.status === 'pending' ||
+                      (image.kind === 'original' &&
+                        current.gradedAt !== null &&
+                        new Date(image.createdAt).getTime() > new Date(current.gradedAt).getTime())) && (
                       <button type="button" className="homework-delete" onClick={(event) => { event.stopPropagation(); void removeImage(image.id); }}>
                         删除
                       </button>
@@ -185,12 +192,17 @@ export default function StudentHomework() {
         </div>
       )}
 
-      {(!current || current.status === 'pending') && (
+      {!loading && (
         <section className="homework-upload">
+          {current?.status === 'graded' && (
+            <p className="homework-append-hint">
+              {current.needsRegrade ? '已追加新页，等待老师重新批改。' : '发现漏交？可以继续追加新页，老师会重新批改。'}
+            </p>
+          )}
           <div className="homework-upload-actions">
             <button type="button" onClick={() => cameraRef.current?.click()}>拍照</button>
             <button type="button" onClick={() => galleryRef.current?.click()}>从相册选择</button>
-            <span>{current?.images.length || 0}/12 张</span>
+            <span>{originalImages.length}/12 张原图</span>
           </div>
           <input ref={cameraRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={(event) => { void addFiles(event.target.files); event.target.value = ''; }} />
           <input ref={galleryRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => { void addFiles(event.target.files); event.target.value = ''; }} />

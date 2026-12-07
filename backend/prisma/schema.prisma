@@ -370,6 +370,7 @@ model HomeworkSubmission {
   studentId      Int       @map("student_id")
   homeworkDate   String    @map("homework_date") // YYYY-MM-DD in Asia/Shanghai
   status         String    @default("pending") // pending | graded
+  needsRegrade   Boolean   @default(false) @map("needs_regrade")
   contentVersion Int       @default(1) @map("content_version")
   submittedAt    DateTime  @default(now()) @map("submitted_at")
   expiresAt      DateTime  @map("expires_at")
