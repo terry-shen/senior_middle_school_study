@@ -11,6 +11,7 @@ services:
       NODE_ENV: production
       PORT: "3000"
       DATABASE_URL: "file:/app/data/dev.db"
+      HOMEWORK_DIR: "/app/homework"
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET is required}"
       JWT_EXPIRES_IN: "7d"
       # 云端不部署 MinerU：关闭 CLI 探测与本地 API 自启
@@ -21,6 +22,7 @@ services:
       - ./data/db:/app/data
       - ./data/uploads:/app/uploads
       - ./data/logs:/app/logs
+      - ./data/homework:/app/homework
     mem_limit: 700m
     healthcheck:
       test:

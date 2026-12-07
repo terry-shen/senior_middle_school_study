@@ -38,6 +38,7 @@ model Student {
   activityLogs          StudentActivityLog[]
   learningProgress      StudentLearningProgress?
   learningEvents        LearningEvent[] @relation("StudentLearningEvents")
+  homeworkSubmissions   HomeworkSubmission[] @relation("StudentHomeworkSubmissions")
 
   @@index([studentId])
   @@index([classId])
@@ -361,4 +362,45 @@ model LearningEvent {
   @@index([studentId, createdAt])
   @@index([createdAt])
   @@map("learning_events")
+}
+
+// ===== Daily Homework Photos (7-day private retention) =====
+model HomeworkSubmission {
+  id             Int       @id @default(autoincrement())
+  studentId      Int       @map("student_id")
+  homeworkDate   String    @map("homework_date") // YYYY-MM-DD in Asia/Shanghai
+  status         String    @default("pending") // pending | graded
+  contentVersion Int       @default(1) @map("content_version")
+  submittedAt    DateTime  @default(now()) @map("submitted_at")
+  expiresAt      DateTime  @map("expires_at")
+  gradedAt       DateTime? @map("graded_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  student Student         @relation("StudentHomeworkSubmissions", fields: [studentId], references: [id], onDelete: Cascade)
+  images  HomeworkImage[]
+
+  @@unique([studentId, homeworkDate])
+  @@index([status, submittedAt])
+  @@index([expiresAt])
+  @@index([submittedAt])
+  @@map("homework_submissions")
+}
+
+model HomeworkImage {
+  id           Int      @id @default(autoincrement())
+  submissionId Int      @map("submission_id")
+  kind         String   // original | graded
+  sortOrder    Int      @map("sort_order")
+  storageKey   String   @unique @map("storage_key")
+  mimeType     String   @map("mime_type")
+  sizeBytes    Int      @map("size_bytes")
+  width        Int
+  height       Int
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  submission HomeworkSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId, kind, sortOrder])
+  @@map("homework_images")
 }

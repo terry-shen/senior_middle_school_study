@@ -21,6 +21,8 @@ const ChapterManagement = lazy(() => import('./pages/ChapterManagement'));
 const ChapterMap = lazy(() => import('./pages/ChapterMap'));
 const ChapterDetail = lazy(() => import('./pages/ChapterDetail'));
 const AiAssistants = lazy(() => import('./pages/AiAssistants'));
+const StudentHomework = lazy(() => import('./pages/StudentHomework'));
+const AdminHomeworkReview = lazy(() => import('./pages/AdminHomeworkReview'));
 const NetdiskMapping = lazy(() => import('./pages/NetdiskMapping'));
 const NetdiskBinding = lazy(() => import('./pages/NetdiskBinding'));
 const VideoLibrary = lazy(() => import('./pages/VideoLibrary'));
@@ -80,6 +82,22 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <AiAssistants />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/homework"
+        element={
+          <ProtectedRoute>
+            <StudentHomework />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/homework/review"
+        element={
+          <ProtectedRoute requireAdmin>
+            <AdminHomeworkReview />
           </ProtectedRoute>
         }
       />

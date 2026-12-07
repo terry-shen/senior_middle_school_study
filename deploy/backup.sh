@@ -10,6 +10,8 @@ docker compose stop api >/dev/null
 cp data/db/dev.db "data/db/dev-$STAMP.db"
 docker compose start api >/dev/null
 
+# Homework photos are intentionally excluded: they are private, short-lived (7 days),
+# and must never be copied into the 14-day backup archive.
 tar -czf "backups/data-$STAMP.tar.gz" -C data "db/dev-$STAMP.db" uploads
 rm -f "data/db/dev-$STAMP.db"
 

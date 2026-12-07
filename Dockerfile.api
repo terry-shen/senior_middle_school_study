@@ -32,7 +32,7 @@ COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=build /app/dist ./dist
 COPY backend/prisma ./prisma
 
-RUN mkdir -p /app/data /app/uploads /app/logs
+RUN mkdir -p /app/data /app/uploads /app/logs /app/homework
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=5 \

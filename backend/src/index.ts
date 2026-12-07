@@ -12,8 +12,11 @@ import chapterRoutes from './routes/chapters';
 import netdiskIndexRoutes from './routes/netdisk-index';
 import learningRoutes from './routes/learning';
 import activityRoutes from './routes/activity';
+import homeworkRoutes from './routes/homework';
 import { startSessionSweeper } from './services/session-service';
 import { startActivityLogCleanup } from './services/activity-log-service';
+import { initHomeworkStorage } from './services/homework-storage';
+import { startHomeworkCleanup } from './services/homework-cleanup-service';
 
 // Load environment variables
 dotenv.config();
@@ -146,6 +149,15 @@ try {
   console.error('Failed to register activity routes:', error);
 }
 
+try {
+  app.use('/api/homework', homeworkRoutes);
+  console.log('Homework routes registered at /api/homework');
+} catch (error) {
+  console.error('Failed to register homework routes:', error);
+}
+
+initHomeworkStorage();
+
 // Start server
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
@@ -154,6 +166,7 @@ app.listen(PORT, () => {
   if (process.env.NODE_ENV !== 'test') {
     startSessionSweeper();
     startActivityLogCleanup();
+    startHomeworkCleanup();
   }
 });
 

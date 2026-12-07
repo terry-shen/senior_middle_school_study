@@ -34,6 +34,7 @@ const adminGroups: NavGroup[] = [
     items: [
       { to: '/students', label: '学生列表', icon: '👥' },
       { to: '/analytics', label: '学习分析', icon: '📊' },
+      { to: '/homework/review', label: '作业批改', icon: '📝' },
     ],
   },
   {
@@ -172,9 +173,12 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
                 {group.items.map(renderItem)}
               </div>
             ))
-          ) : user?.aiAssistantEnabled ? (
-            studentItems.map(renderItem)
-          ) : null}
+          ) : (
+            <>
+              {renderItem({ to: '/homework', label: '我的作业', icon: '📸' })}
+              {user?.aiAssistantEnabled ? studentItems.map(renderItem) : null}
+            </>
+          )}
         </nav>
 
         <div className="sidebar-footer">

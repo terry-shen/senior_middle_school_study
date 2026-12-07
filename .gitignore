@@ -33,6 +33,8 @@ yarn-error.log*
 # Uploads (user-generated content)
 backend/uploads/
 backend/exports/
+backend/homework/
+data/homework/
 
 # Python
 __pycache__/
